@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.smh.resisto.ui.theme.ResistoTheme
 import java.io.File
+import java.util.UUID
 
 private enum class AppDestination { HOME, RESISTOR_SCANNER, BOARD_ANALYSIS }
 private enum class BoardPhotoKind(val title: String, val detail: String) {
@@ -124,17 +126,17 @@ private fun ResistorScannerScreen(images: MutableList<SessionImage>, createCaptu
     var pendingCapture by remember { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val uri = pendingCapture
-        if (saved && uri != null) images.add(SessionImage(uri.toString(), uri, "Camera", "Resistor scan"))
+        if (saved && uri != null) images.add(SessionImage(UUID.randomUUID().toString(), uri, "Camera", "Resistor scan"))
         pendingCapture = null
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
-        uris.forEach { images.add(SessionImage(it.toString(), it, "Gallery", "Resistor scan")) }
+        uris.forEach { images.add(SessionImage(UUID.randomUUID().toString(), it, "Gallery", "Resistor scan")) }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         ScreenHeader("Resistor Scanner", "Independent image intake for loose resistors.", onBack)
         IntakeCard("Add resistor photos", "Take a new photo or select existing images. You can add multiple images to this scan session.", {
             val uri = createCaptureUri(); pendingCapture = uri; camera.launch(uri)
-        }, { gallery.launch(ActivityResultContracts.PickVisualMedia.ImageOnly) })
+        }, { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
         SessionSummary(images.size, "resistor image(s) added")
         ImageSessionList(images, "No resistor photos yet", "Use Camera or Gallery above. Imperfect framing will not block image intake.")
         Text("Recognition status: image intake only. Resistor detection and value decoding are not connected yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -165,7 +167,7 @@ private fun BoardAnalysisScreen(images: MutableList<SessionImage>, createCapture
         Text(selectedKind.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         IntakeCard("Add board photos", "Capture or import images for the selected category. Repeat for overview, front, back and detail views.", {
             val uri = createCaptureUri(); pendingCapture = uri; camera.launch(uri)
-        }, { gallery.launch(ActivityResultContracts.PickMultipleVisualMedia.ImageOnly) })
+        }, { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
         SessionSummary(images.size, "board image(s) in this session")
         ImageSessionList(images, "Your board session is empty", "Start with an overview, then add front/back and detail images. You can keep building this session.")
         Text("Board matching and component mapping are not active yet. No board identity or component value will be guessed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -205,7 +207,7 @@ private fun SessionSummary(count: Int, suffix: String) {
 }
 
 @Composable
-private fun ImageSessionList(images: List<SessionImage>, emptyTitle: String, emptyBody: String) {
+private fun ImageSessionList(images: MutableList<SessionImage>, emptyTitle: String, emptyBody: String) {
     AnimatedVisibility(visible = images.isEmpty(), enter = fadeIn(), exit = fadeOut()) {
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
