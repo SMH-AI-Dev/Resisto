@@ -42,3 +42,6 @@ Core analysis, history and calculations remain local. Do not upload user images,
 
 ## Decisions still open
 Final package ID, min SDK, dependency versions, ML model, project license, visual brand and signing configuration.
+
+## Stage 1 build baseline
+The initial project uses Android Gradle Plugin 9.4.1, Gradle 9.6.0, Kotlin 2.5.0, JDK 17 and Compose BOM 2026.12.00. The initial compile/target SDK is 36 and minSdk 26; SDK/package choices are provisional. Compatibility sources and rationale are recorded in docs/TOOLCHAIN.md.
