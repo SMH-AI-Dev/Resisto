@@ -29,20 +29,21 @@
 - [x] Home screen with separate Resistor Scanner and Board & Component Analysis destinations.
 - [x] Independent workspace screens and session lists.
 - [x] Initial Material 3 surface, typography and status components.
-- [x] English and Persian resource-based strings.
+- [x] English and Persian resource-based strings; Persian is the default language.
 - [x] Persian locale configuration and RTL layout direction; English LTR.
 - [x] System/light/dark theme selection.
 - [x] Local persistence for theme and language preferences.
 - [x] Settings screen.
 - [x] About screen with purpose, current capabilities, privacy statement and developer credit.
+- [x] Fade transitions respect the system animator/reduced-motion setting.
 - [ ] Accessibility pass, font scaling and reduced-motion behavior.
 - [ ] Physical-device/emulator checks for language switching, RTL/LTR, theme persistence, navigation and screen layout.
 - [ ] Stage 2 acceptance verification.
 
 ### Stage 2 evidence
-- Latest code CI run: https://github.com/SMH-AI-Dev/Resisto/actions/runs/49417465904
+- Latest code CI run: https://github.com/SMH-AI-Dev/Resisto/actions/runs/49417806806
 - Unit tests, debug APK assembly and artifact upload: success.
-- Artifact: resisto-debug-apk (11,192,154 bytes).
+- Artifact: resisto-debug-apk (11,192,834 bytes; artifact ID 16820647340).
 - CI verifies resource and Kotlin compilation, not manual layout or accessibility behavior.
 
 ## Image acquisition scaffold (not Stage 4 complete)
