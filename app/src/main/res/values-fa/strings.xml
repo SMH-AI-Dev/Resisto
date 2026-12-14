@@ -62,6 +62,7 @@
     <string name="about_privacy_title">حریم خصوصی از ابتدا</string>
     <string name="about_privacy">قابلیت‌های اصلی برای اجرا به‌صورت محلی طراحی شده‌اند. تصاویر شما برای تحلیل ابری بارگذاری نمی‌شوند. جستجوی آنلاین اختیاری فقط با اقدام و تأیید جداگانه شما انجام خواهد شد.</string>
     <string name="developed_by">توسعه‌دهنده</string>
+    <string name="developer_role">مهندس نرم‌افزار کامپیوتر و متخصص هوش مصنوعی</string>
     <string name="app_version">نسخه توسعه • ۰٫۱٫۰</string>
     <string name="image_label">تصویر</string>
     <string name="added_from">افزوده‌شده از %1$s</string>
