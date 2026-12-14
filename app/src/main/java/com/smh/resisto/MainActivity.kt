@@ -1,15 +1,18 @@
 package com.smh.resisto
 
+import android.content.Context
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +31,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,26 +44,78 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.smh.resisto.ui.theme.ResistoTheme
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 
-private enum class AppDestination { HOME, RESISTOR_SCANNER, BOARD_ANALYSIS }
-private enum class BoardPhotoKind(val title: String, val detail: String) {
-    OVERVIEW("Overview", "Whole board"),
-    FRONT("Front", "Front side"),
-    BACK("Back", "Back side"),
-    DETAIL("Detail", "Close-up")
+private const val PREFERENCES_NAME = "resisto_preferences"
+private const val KEY_THEME_MODE = "theme_mode"
+private const val KEY_LANGUAGE = "language"
+
+private enum class ThemeMode { SYSTEM, LIGHT, DARK }
+private enum class AppDestination { HOME, RESISTOR_SCANNER, BOARD_ANALYSIS, SETTINGS, ABOUT }
+
+private enum class BoardPhotoKind(val titleRes: Int, val detailRes: Int) {
+    OVERVIEW(R.string.board_overview, R.string.board_overview_detail),
+    FRONT(R.string.board_front, R.string.board_front_detail),
+    BACK(R.string.board_back, R.string.board_back_detail),
+    DETAIL(R.string.board_detail, R.string.board_detail_detail)
 }
-private data class SessionImage(val id: String, val uri: Uri, val source: String, val category: String)
+
+private data class SessionImage(
+    val id: String,
+    val uri: Uri,
+    val sourceRes: Int,
+    val categoryRes: Int
+)
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val language = newBase
+            .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LANGUAGE, "en") ?: "en"
+        val locale = Locale.forLanguageTag(language)
+        val configuration = Configuration(newBase.resources.configuration).apply {
+            setLocale(locale)
+            setLayoutDirection(locale)
+        }
+        super.attachBaseContext(newBase.createConfigurationContext(configuration))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { ResistoTheme { ResistoApp(createCaptureUri = { createCaptureUri() }) } }
+        val preferences = getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val initialTheme = runCatching {
+            ThemeMode.valueOf(preferences.getString(KEY_THEME_MODE, "SYSTEM") ?: "SYSTEM")
+        }.getOrDefault(ThemeMode.SYSTEM)
+
+        setContent {
+            var themeMode by remember { mutableStateOf(initialTheme) }
+            val darkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            ResistoTheme(darkTheme = darkTheme) {
+                ResistoApp(
+                    themeMode = themeMode,
+                    onThemeModeChanged = { selected ->
+                        themeMode = selected
+                        preferences.edit().putString(KEY_THEME_MODE, selected.name).apply()
+                    },
+                    onLanguageChanged = { language ->
+                        preferences.edit().putString(KEY_LANGUAGE, language).apply()
+                        recreate()
+                    },
+                    createCaptureUri = { createCaptureUri() }
+                )
+            }
+        }
     }
 
     private fun createCaptureUri(): Uri {
@@ -70,114 +126,376 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ResistoApp(createCaptureUri: () -> Uri) {
+private fun ResistoApp(
+    themeMode: ThemeMode,
+    onThemeModeChanged: (ThemeMode) -> Unit,
+    onLanguageChanged: (String) -> Unit,
+    createCaptureUri: () -> Uri
+) {
     var destination by remember { mutableStateOf(AppDestination.HOME) }
     val resistorImages = remember { mutableStateListOf<SessionImage>() }
     val boardImages = remember { mutableStateListOf<SessionImage>() }
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when (destination) {
             AppDestination.HOME -> HomeScreen(
-                resistorImages.size, boardImages.size,
-                { destination = AppDestination.RESISTOR_SCANNER },
-                { destination = AppDestination.BOARD_ANALYSIS }
+                resistorImages.size,
+                boardImages.size,
+                onOpenScanner = { destination = AppDestination.RESISTOR_SCANNER },
+                onOpenBoard = { destination = AppDestination.BOARD_ANALYSIS },
+                onOpenSettings = { destination = AppDestination.SETTINGS },
+                onOpenAbout = { destination = AppDestination.ABOUT }
             )
-            AppDestination.RESISTOR_SCANNER -> ResistorScannerScreen(resistorImages, createCaptureUri) { destination = AppDestination.HOME }
-            AppDestination.BOARD_ANALYSIS -> BoardAnalysisScreen(boardImages, createCaptureUri) { destination = AppDestination.HOME }
+            AppDestination.RESISTOR_SCANNER -> ResistorScannerScreen(
+                resistorImages, createCaptureUri
+            ) { destination = AppDestination.HOME }
+            AppDestination.BOARD_ANALYSIS -> BoardAnalysisScreen(
+                boardImages, createCaptureUri
+            ) { destination = AppDestination.HOME }
+            AppDestination.SETTINGS -> SettingsScreen(
+                themeMode = themeMode,
+                onThemeModeChanged = onThemeModeChanged,
+                onLanguageChanged = onLanguageChanged,
+                onBack = { destination = AppDestination.HOME }
+            )
+            AppDestination.ABOUT -> AboutScreen(onBack = { destination = AppDestination.HOME })
         }
     }
 }
 
 @Composable
-private fun HomeScreen(resistorImageCount: Int, boardImageCount: Int, onOpenScanner: () -> Unit, onOpenBoard: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 26.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+private fun HomeScreen(
+    resistorImageCount: Int,
+    boardImageCount: Int,
+    onOpenScanner: () -> Unit,
+    onOpenBoard: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenAbout: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onOpenAbout) { Text(stringResource(R.string.about)) }
+            TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.settings)) }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text("RESISTO", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            Text("Electronics, understood.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("A focused workbench for resistor identification and PCB investigation.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "RESISTO",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                stringResource(R.string.home_tagline),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                stringResource(R.string.home_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        WorkflowCard("01", "Resistor Scanner", "Capture or import a photo containing one or several loose resistors. Each scan stays in its own workspace.", if (resistorImageCount == 0) "No images in this session" else "$resistorImageCount image(s) in this session", onOpenScanner)
-        WorkflowCard("02", "Board & Component Analysis", "Build a multi-photo board session with overview, front, back and close-up images.", if (boardImageCount == 0) "No board images in this session" else "$boardImageCount board image(s) in this session", onOpenBoard)
+        WorkflowCard(
+            number = "01",
+            title = stringResource(R.string.resistor_scanner),
+            description = stringResource(R.string.resistor_scanner_description),
+            countLabel = stringResource(
+                if (resistorImageCount == 0) R.string.no_resistor_images else R.string.resistor_image_count,
+                resistorImageCount
+            ),
+            onClick = onOpenScanner
+        )
+        WorkflowCard(
+            number = "02",
+            title = stringResource(R.string.board_analysis),
+            description = stringResource(R.string.board_analysis_description),
+            countLabel = stringResource(
+                if (boardImageCount == 0) R.string.no_board_images else R.string.board_image_count,
+                boardImageCount
+            ),
+            onClick = onOpenBoard
+        )
         Spacer(Modifier.weight(1f))
-        Text("LOCAL-FIRST  •  PRIVATE IMAGE HANDLING  •  ENGINEERING TOOLS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Image intake is available now. Component recognition is being built and verified separately.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            stringResource(R.string.home_privacy_line),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            stringResource(R.string.home_build_status),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
 @Composable
-private fun WorkflowCard(number: String, title: String, description: String, countLabel: String, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), elevation = CardDefaults.cardElevation(0.dp)) {
+private fun WorkflowCard(
+    number: String,
+    title: String,
+    description: String,
+    countLabel: String,
+    onClick: () -> Unit
+) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        elevation = CardDefaults.cardElevation(0.dp)
+    ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(Modifier.clip(CircleShape), color = MaterialTheme.colorScheme.primaryContainer) {
-                    Text(number, Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        number,
+                        Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
             Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(countLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            Text("OPEN WORKSPACE  →", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text(
+                stringResource(R.string.open_workspace),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }
 
 @Composable
-private fun ResistorScannerScreen(images: MutableList<SessionImage>, createCaptureUri: () -> Uri, onBack: () -> Unit) {
+private fun ResistorScannerScreen(
+    images: MutableList<SessionImage>,
+    createCaptureUri: () -> Uri,
+    onBack: () -> Unit
+) {
     var pendingCapture by remember { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val uri = pendingCapture
-        if (saved && uri != null) images.add(SessionImage(UUID.randomUUID().toString(), uri, "Camera", "Resistor scan"))
+        if (saved && uri != null) images.add(newSessionImage(uri, R.string.source_camera, R.string.resistor_scan))
         pendingCapture = null
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
-        uris.forEach { images.add(SessionImage(UUID.randomUUID().toString(), it, "Gallery", "Resistor scan")) }
+        uris.forEach { images.add(newSessionImage(it, R.string.source_gallery, R.string.resistor_scan)) }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        ScreenHeader("Resistor Scanner", "Independent image intake for loose resistors.", onBack)
-        IntakeCard("Add resistor photos", "Take a new photo or select existing images. You can add multiple images to this scan session.", {
-            val uri = createCaptureUri(); pendingCapture = uri; camera.launch(uri)
-        }, { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-        SessionSummary(images.size, "resistor image(s) added")
-        ImageSessionList(images, "No resistor photos yet", "Use Camera or Gallery above. Imperfect framing will not block image intake.")
-        Text("Recognition status: image intake only. Resistor detection and value decoding are not connected yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        ScreenHeader(
+            stringResource(R.string.resistor_scanner),
+            stringResource(R.string.resistor_scanner_subtitle),
+            onBack
+        )
+        IntakeCard(
+            stringResource(R.string.add_resistor_photos),
+            stringResource(R.string.add_resistor_photos_description),
+            onCamera = {
+                val uri = createCaptureUri()
+                pendingCapture = uri
+                camera.launch(uri)
+            },
+            onGallery = {
+                gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+        )
+        SessionSummary(images.size, stringResource(R.string.resistor_images_added))
+        ImageSessionList(
+            images,
+            stringResource(R.string.no_resistor_photos_title),
+            stringResource(R.string.no_resistor_photos_body)
+        )
+        Text(
+            stringResource(R.string.recognition_not_connected),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
 @Composable
-private fun BoardAnalysisScreen(images: MutableList<SessionImage>, createCaptureUri: () -> Uri, onBack: () -> Unit) {
+private fun BoardAnalysisScreen(
+    images: MutableList<SessionImage>,
+    createCaptureUri: () -> Uri,
+    onBack: () -> Unit
+) {
     var selectedKind by remember { mutableStateOf(BoardPhotoKind.OVERVIEW) }
     var pendingCapture by remember { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val uri = pendingCapture
-        if (saved && uri != null) images.add(SessionImage(uri.toString(), uri, "Camera", selectedKind.title))
+        if (saved && uri != null) {
+            images.add(newSessionImage(uri, R.string.source_camera, selectedKind.titleRes))
+        }
         pendingCapture = null
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { uris ->
-        uris.forEach { images.add(SessionImage(it.toString(), it, "Gallery", selectedKind.title)) }
+        uris.forEach { images.add(newSessionImage(it, R.string.source_gallery, selectedKind.titleRes)) }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ScreenHeader("Board Analysis", "A separate multi-image session for PCB investigation.", onBack)
-        Text("PHOTO CATEGORY", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ScreenHeader(
+            stringResource(R.string.board_analysis),
+            stringResource(R.string.board_analysis_subtitle),
+            onBack
+        )
+        Text(
+            stringResource(R.string.photo_category),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             BoardPhotoKind.entries.forEach { kind ->
-                if (selectedKind == kind) Button(onClick = { selectedKind = kind }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 7.dp)) { Text(kind.title, style = MaterialTheme.typography.labelMedium) }
-                else OutlinedButton(onClick = { selectedKind = kind }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 7.dp)) { Text(kind.title, style = MaterialTheme.typography.labelMedium) }
+                if (selectedKind == kind) {
+                    Button(onClick = { selectedKind = kind }) {
+                        Text(stringResource(kind.titleRes), style = MaterialTheme.typography.labelMedium)
+                    }
+                } else {
+                    OutlinedButton(onClick = { selectedKind = kind }) {
+                        Text(stringResource(kind.titleRes), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
         }
-        Text(selectedKind.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        IntakeCard("Add board photos", "Capture or import images for the selected category. Repeat for overview, front, back and detail views.", {
-            val uri = createCaptureUri(); pendingCapture = uri; camera.launch(uri)
-        }, { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-        SessionSummary(images.size, "board image(s) in this session")
-        ImageSessionList(images, "Your board session is empty", "Start with an overview, then add front/back and detail images. You can keep building this session.")
-        Text("Board matching and component mapping are not active yet. No board identity or component value will be guessed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(selectedKind.detailRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        IntakeCard(
+            stringResource(R.string.add_board_photos),
+            stringResource(R.string.add_board_photos_description),
+            onCamera = {
+                val uri = createCaptureUri()
+                pendingCapture = uri
+                camera.launch(uri)
+            },
+            onGallery = {
+                gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+        )
+        SessionSummary(images.size, stringResource(R.string.board_images_in_session))
+        ImageSessionList(
+            images,
+            stringResource(R.string.empty_board_title),
+            stringResource(R.string.empty_board_body)
+        )
+        Text(
+            stringResource(R.string.board_recognition_not_connected),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    themeMode: ThemeMode,
+    onThemeModeChanged: (ThemeMode) -> Unit,
+    onLanguageChanged: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    val currentLanguage = if (Locale.getDefault().language == "fa") "fa" else "en"
+    Column(
+        Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        ScreenHeader(stringResource(R.string.settings), stringResource(R.string.settings_subtitle), onBack)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                ThemeOption(stringResource(R.string.theme_system), themeMode == ThemeMode.SYSTEM) { onThemeModeChanged(ThemeMode.SYSTEM) }
+                ThemeOption(stringResource(R.string.theme_light), themeMode == ThemeMode.LIGHT) { onThemeModeChanged(ThemeMode.LIGHT) }
+                ThemeOption(stringResource(R.string.theme_dark), themeMode == ThemeMode.DARK) { onThemeModeChanged(ThemeMode.DARK) }
+            }
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                ThemeOption(stringResource(R.string.language_english), currentLanguage == "en") { onLanguageChanged("en") }
+                ThemeOption(stringResource(R.string.language_persian), currentLanguage == "fa") { onLanguageChanged("fa") }
+                Text(
+                    stringResource(R.string.language_restart_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Text(
+            stringResource(R.string.settings_local_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ThemeOption(label: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        TextButton(onClick = onSelect) { Text(label) }
+    }
+}
+
+@Composable
+private fun AboutScreen(onBack: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        ScreenHeader(stringResource(R.string.about), stringResource(R.string.about_subtitle), onBack)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("RESISTO", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.about_description), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.about_capabilities_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.about_capabilities), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.about_privacy_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.about_privacy), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.developed_by), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Seyed Mehdi Hosseini", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Computer Software Engineer and AI Specialist", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(stringResource(R.string.app_version), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun ScreenHeader(title: String, subtitle: String, onBack: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TextButton(onClick = onBack) { Text("←  HOME") }
+        TextButton(onClick = onBack) { Text(stringResource(R.string.home_back)) }
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -185,13 +503,17 @@ private fun ScreenHeader(title: String, subtitle: String, onBack: () -> Unit) {
 
 @Composable
 private fun IntakeCard(title: String, description: String, onCamera: () -> Unit, onGallery: () -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = onCamera, modifier = Modifier.weight(1f)) { Text("Camera") }
-                OutlinedButton(onClick = onGallery, modifier = Modifier.weight(1f)) { Text("Gallery") }
+                Button(onClick = onCamera, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.camera)) }
+                OutlinedButton(onClick = onGallery, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.gallery)) }
             }
         }
     }
@@ -200,7 +522,7 @@ private fun IntakeCard(title: String, description: String, onCamera: () -> Unit,
 @Composable
 private fun SessionSummary(count: Int, suffix: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("SESSION", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.session), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
         Text("$count $suffix", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -209,7 +531,11 @@ private fun SessionSummary(count: Int, suffix: String) {
 @Composable
 private fun ImageSessionList(images: MutableList<SessionImage>, emptyTitle: String, emptyBody: String) {
     AnimatedVisibility(visible = images.isEmpty(), enter = fadeIn(), exit = fadeOut()) {
-        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(emptyTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(emptyBody, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -217,22 +543,45 @@ private fun ImageSessionList(images: MutableList<SessionImage>, emptyTitle: Stri
         }
     }
     if (images.isNotEmpty()) {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 320.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             items(images, key = { it.id }) { image ->
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(10.dp)) {
-                            Text("IMG", Modifier.padding(horizontal = 10.dp, vertical = 9.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                stringResource(R.string.image_label),
+                                Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(image.category, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("Added from ${image.source}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(image.categoryRes), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                stringResource(R.string.added_from, stringResource(image.sourceRes)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        TextButton(onClick = { images.remove(image) }) { Text("Remove") }
+                        TextButton(onClick = { images.remove(image) }) { Text(stringResource(R.string.remove)) }
                     }
                 }
             }
         }
     }
 }
+
+private fun newSessionImage(uri: Uri, sourceRes: Int, categoryRes: Int) =
+    SessionImage(UUID.randomUUID().toString(), uri, sourceRes, categoryRes)
