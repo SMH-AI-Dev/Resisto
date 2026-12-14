@@ -1,5 +1,6 @@
 package com.smh.resisto
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.net.Uri
@@ -10,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -22,6 +25,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -78,7 +83,7 @@ class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         val language = newBase
             .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_LANGUAGE, "en") ?: "en"
+            .getString(KEY_LANGUAGE, "fa") ?: "fa"
         val locale = Locale.forLanguageTag(language)
         val configuration = Configuration(newBase.resources.configuration).apply {
             setLocale(locale)
@@ -90,7 +95,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val preferences = getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-        val initialLanguage = preferences.getString(KEY_LANGUAGE, "en") ?: "en"
+        val initialLanguage = preferences.getString(KEY_LANGUAGE, "fa") ?: "fa"
         val initialTheme = runCatching {
             ThemeMode.valueOf(preferences.getString(KEY_THEME_MODE, "SYSTEM") ?: "SYSTEM")
         }.getOrDefault(ThemeMode.SYSTEM)
@@ -177,7 +182,7 @@ private fun HomeScreen(
     onOpenAbout: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 24.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Row(
@@ -226,7 +231,7 @@ private fun HomeScreen(
             ),
             onClick = onOpenBoard
         )
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.padding(top = 4.dp))
         Text(
             stringResource(R.string.home_privacy_line),
             style = MaterialTheme.typography.labelSmall,
@@ -415,7 +420,7 @@ private fun SettingsScreen(
     onBack: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxSize().padding(20.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         ScreenHeader(stringResource(R.string.settings), stringResource(R.string.settings_subtitle), onBack)
@@ -469,7 +474,7 @@ private fun ThemeOption(label: String, selected: Boolean, onSelect: () -> Unit) 
 @Composable
 private fun AboutScreen(onBack: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(20.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         ScreenHeader(stringResource(R.string.about), stringResource(R.string.about_subtitle), onBack)
@@ -534,7 +539,12 @@ private fun SessionSummary(count: Int, suffix: String) {
 
 @Composable
 private fun ImageSessionList(images: MutableList<SessionImage>, emptyTitle: String, emptyBody: String) {
-    AnimatedVisibility(visible = images.isEmpty(), enter = fadeIn(), exit = fadeOut()) {
+    val animationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
+    AnimatedVisibility(
+        visible = images.isEmpty(),
+        enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
+        exit = if (animationsEnabled) fadeOut() else ExitTransition.None
+    ) {
         Card(
             Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
