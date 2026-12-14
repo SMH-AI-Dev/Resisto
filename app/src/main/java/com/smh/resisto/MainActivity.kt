@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val preferences = getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val initialLanguage = preferences.getString(KEY_LANGUAGE, "en") ?: "en"
         val initialTheme = runCatching {
             ThemeMode.valueOf(preferences.getString(KEY_THEME_MODE, "SYSTEM") ?: "SYSTEM")
         }.getOrDefault(ThemeMode.SYSTEM)
@@ -104,6 +105,7 @@ class MainActivity : ComponentActivity() {
             ResistoTheme(darkTheme = darkTheme) {
                 ResistoApp(
                     themeMode = themeMode,
+                    language = initialLanguage,
                     onThemeModeChanged = { selected ->
                         themeMode = selected
                         preferences.edit().putString(KEY_THEME_MODE, selected.name).apply()
@@ -128,6 +130,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ResistoApp(
     themeMode: ThemeMode,
+    language: String,
     onThemeModeChanged: (ThemeMode) -> Unit,
     onLanguageChanged: (String) -> Unit,
     createCaptureUri: () -> Uri
@@ -154,6 +157,7 @@ private fun ResistoApp(
             ) { destination = AppDestination.HOME }
             AppDestination.SETTINGS -> SettingsScreen(
                 themeMode = themeMode,
+                language = language,
                 onThemeModeChanged = onThemeModeChanged,
                 onLanguageChanged = onLanguageChanged,
                 onBack = { destination = AppDestination.HOME }
@@ -405,11 +409,11 @@ private fun BoardAnalysisScreen(
 @Composable
 private fun SettingsScreen(
     themeMode: ThemeMode,
+    language: String,
     onThemeModeChanged: (ThemeMode) -> Unit,
     onLanguageChanged: (String) -> Unit,
     onBack: () -> Unit
 ) {
-    val currentLanguage = if (Locale.getDefault().language == "fa") "fa" else "en"
     Column(
         Modifier.fillMaxSize().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -434,8 +438,8 @@ private fun SettingsScreen(
         ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                ThemeOption(stringResource(R.string.language_english), currentLanguage == "en") { onLanguageChanged("en") }
-                ThemeOption(stringResource(R.string.language_persian), currentLanguage == "fa") { onLanguageChanged("fa") }
+                ThemeOption(stringResource(R.string.language_english), language == "en") { onLanguageChanged("en") }
+                ThemeOption(stringResource(R.string.language_persian), language == "fa") { onLanguageChanged("fa") }
                 Text(
                     stringResource(R.string.language_restart_note),
                     style = MaterialTheme.typography.bodySmall,
@@ -486,7 +490,7 @@ private fun AboutScreen(onBack: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.developed_by), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Seyed Mehdi Hosseini", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text("Computer Software Engineer and AI Specialist", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.developer_role), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(stringResource(R.string.app_version), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
